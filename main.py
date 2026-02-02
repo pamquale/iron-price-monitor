@@ -1,12 +1,20 @@
-from parser import find_name_and_price
+import asyncio
+import aiohttp
+from parser import TelemartParser
 
-# product_link = input("Enter the product link: ")
-product_link = "https://telemart.ua/ua/products/hexo-gaming-mainstream-pro-hgmp-7500fn5060ti-32s1tbk-black/"
+async def start_bot():
+    async with aiohttp.ClientSession() as session:
+        parser = TelemartParser(session)
+        product_link = "https://telemart.ua/ua/products/hexo-gaming-mainstream-pro-hgmp-7500fn5060ti-32s1tbk-black/"
+        name_and_price = await parser.get_name_and_price(product_link)
+        if name_and_price["name"] is None and name_and_price["price"] is None:
+            print("The product name and price was not found.")
+        elif name_and_price["name"] is None:
+            print(f"The product name was not found. But the price is {name_and_price['price']:,}₴.")
+        elif name_and_price["price"] is None:
+            print(f"The price of the {name_and_price['name']} was not found.")
+        else:
+            print(f"The price of {name_and_price['name']} is {name_and_price['price']:,}₴.")
 
-product_data = find_name_and_price(product_link)
-if product_data["name"] is None:
-    print("The product name was not found.")
-elif product_data["price"] is None:
-    print("The product price was not found.")
-else:
-    print(f"The price of {product_data['name']} is {product_data['price']:,}₴.")
+if __name__ == "__main__":
+    asyncio.run(start_bot())
