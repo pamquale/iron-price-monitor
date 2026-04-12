@@ -1,20 +1,54 @@
 import asyncio
+import logging
 import aiohttp
-from parser import TelemartParser
 
-async def start_bot():
+from database import Database
+from parser import TelemartParser
+from tg_bot import bot, dp
+
+async def price_monitor(db: Database, parser: TelemartParser, tg_bot):
+    while True:
+        try:
+            products = await db.get_all_products()
+            for p_id, link, name, old_price in products:
+                new_data = await parser.get_name_and_price(link)
+                new_price = new_data.get('price')
+                
+                if new_price and old_price and new_price != old_price:
+                    await db.update_price(p_id, new_price)
+                    if new_price < old_price:
+                        followers = await db.get_product_followers(p_id)
+                        for user_id in followers:
+                            try:
+                                await tg_bot.send_message(
+                                    chat_id=user_id, 
+                                    text=f"📉 **Price drop alert!**\n\n[{name}]({link})\nOld price: ~~{old_price:,}₴~~\nNew price: **{new_price:,}₴**",
+                                    parse_mode="Markdown",
+                                    disable_web_page_preview=True
+                                )
+                            except Exception as e:
+                                logging.error(f"Failed to send message to {user_id}: {e}")
+            await asyncio.sleep(15 * 60)
+        except Exception as e:
+            logging.error(f"Error in price monitor loop: {e}")
+            await asyncio.sleep(60)
+
+async def main():
+    logging.basicConfig(level=logging.INFO)
+    print("Starting Iron Price Monitor...")
+    
+    db = Database("bot.db")
+    await db.connect()
+    await db.init()
+    
     async with aiohttp.ClientSession() as session:
         parser = TelemartParser(session)
-        product_link = "https://telemart.ua/ua/products/hexo-gaming-mainstream-pro-hgmp-7500fn5060ti-32s1tbk-black/"
-        name_and_price = await parser.get_name_and_price(product_link)
-        if name_and_price["name"] is None and name_and_price["price"] is None:
-            print("The product name and price was not found.")
-        elif name_and_price["name"] is None:
-            print(f"The product name was not found. But the price is {name_and_price['price']:,}₴.")
-        elif name_and_price["price"] is None:
-            print(f"The price of the {name_and_price['name']} was not found.")
-        else:
-            print(f"The price of {name_and_price['name']} is {name_and_price['price']:,}₴.")
+        
+        asyncio.create_task(price_monitor(db, parser, bot))
+        
+        await dp.start_polling(bot, db=db, parser=parser)
+        
+    await db.disconnect()
 
 if __name__ == "__main__":
-    asyncio.run(start_bot())
+    asyncio.run(main())

@@ -3,3 +3,7 @@
 test.py
 TODO.md
 /__pycache__
+
+.venv/
+*.db
+.env
